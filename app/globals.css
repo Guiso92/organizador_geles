@@ -60,6 +60,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .config-fields label { display:flex; flex-direction:column; gap:4px; color:#637a77; font-size:10px; font-weight:600; }
 .config-fields input { height:36px; border:1px solid #d8e3e1; border-radius:5px; padding:0 11px; background:#fff; }
 .row-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0; }
+.offline-page { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:24px; text-align:center; background:#f4f7f7; color:#203a38; }
+.offline-page h1 { margin:0; font-size:22px; }
+.offline-page p { margin:0; max-width:360px; color:#718582; font-size:13px; }
+.offline-page a { margin-top:8px; color:#00696d; font-size:13px; font-weight:700; }
 .pdf-tab { display:flex; flex-direction:column; gap:14px; }
 .pdf-dropzone { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin:12px 0 8px; padding:18px 16px; border:1.5px dashed #b7d0cc; border-radius:8px; background:#f7fbfb; cursor:pointer; outline:none; }
 .pdf-dropzone:hover, .pdf-dropzone:focus-visible { border-color:var(--primary); background:#eef7f6; }

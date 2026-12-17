@@ -29,6 +29,7 @@ export const ANTISERA_GLYPHS: Record<string, string> = { K: 'κ', L: 'λ' }
 
 export const STORAGE_KEYS = {
   cfg: 'ife.cfg7',
+  samples: 'ife.samples',
   hist: 'ife.hist',
   runs: 'ife.runs',
   flt: 'ife.flt',

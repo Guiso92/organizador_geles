@@ -42,7 +42,7 @@ import type {
 
 export function OrganizerApp() {
   const { cfg, ready: cfgReady, save: saveCfg, setOrder, restoreDefaults } = useConfig()
-  const { samples, error, isLoading, saveSamples } = useSamples()
+  const { samples, ready: samplesReady, saveSamples } = useSamples()
   const { hist, runs, releaseGel, clearHistory } = useHistory()
   const { value: filters, setValue: setFilters } = useLocalJson<WorkFilters>(STORAGE_KEYS.flt, {})
   const { value: scanned, setValue: setScanned } = useLocalJson<string[]>(STORAGE_KEYS.scn, [])
@@ -404,123 +404,111 @@ export function OrganizerApp() {
     )
   }, [repeatDraft, cfg.ant])
 
-  if (!cfgReady) return <LoadingPanel>Preparando configuración…</LoadingPanel>
+  if (!cfgReady || !samplesReady) return <LoadingPanel>Preparando aplicación…</LoadingPanel>
 
   return (
     <AppShell activeTab={activeTab} sampleCount={samples.length} onNavigate={navigate}>
-      {error && (
-        <Notice
-          message="No se pudo conectar con el servicio de sesión. Recargá la página para reintentar."
-          variant="error"
+      {notice && <Notice message={notice} onDismiss={() => setNotice('')} />}
+      {activeTab === 'pdf' && (
+        <PdfView
+          cfg={cfg}
+          pdf={pdf}
+          filters={filters}
+          samples={samples}
+          hist={hist}
+          orderChosen={orderChosen}
+          message={pdfMessage}
+          onMessage={setPdfMessage}
+          onFilters={setFilters}
+          onOrder={(order: GelOrder) => {
+            setOrderChosen(true)
+            setOrder(order)
+          }}
+          onPdfLoaded={setPdf}
+          onArmAll={armAllFromPdf}
+          onAddSample={async (sample) => {
+            await saveSamples([...samples, sample])
+          }}
+          onRawChange={async (text) => {
+            await saveSamples(textToSamples(text))
+          }}
+          onClear={async () => {
+            await saveSamples([])
+            setScanned([])
+            setPdfMessage('')
+          }}
+          onImportPdf={importPdf}
+          rawText={rawText}
         />
       )}
-      {notice && <Notice message={notice} onDismiss={() => setNotice('')} />}
-      {isLoading ? (
-        <LoadingPanel>Preparando sesión de trabajo…</LoadingPanel>
-      ) : (
-        <>
-          {activeTab === 'pdf' && (
-            <PdfView
-              cfg={cfg}
-              pdf={pdf}
-              filters={filters}
-              samples={samples}
-              hist={hist}
-              orderChosen={orderChosen}
-              message={pdfMessage}
-              onMessage={setPdfMessage}
-              onFilters={setFilters}
-              onOrder={(order: GelOrder) => {
-                setOrderChosen(true)
-                setOrder(order)
-              }}
-              onPdfLoaded={setPdf}
-              onArmAll={armAllFromPdf}
-              onAddSample={async (sample) => {
-                await saveSamples([...samples, sample])
-              }}
-              onRawChange={async (text) => {
-                await saveSamples(textToSamples(text))
-              }}
-              onClear={async () => {
-                await saveSamples([])
-                setScanned([])
-                setPdfMessage('')
-              }}
-              onImportPdf={importPdf}
-              rawText={rawText}
-            />
-          )}
-          {activeTab === 'geles' && (
-            <GelsView
-              cfg={cfg}
-              programs={programs}
-              locations={built.locations}
-              excluded={built.excluded}
-              filteredOut={filteredOut}
-              gelCount={built.gelCount}
-              emptyLanes={built.emptyLanes}
-              bad={parsed.bad}
-              dup={parsed.dup}
-              scanned={scanned}
-              scanMessage={scanMessage}
-              locateMessage={locateMessage}
-              scanExtra={scanExtra}
-              printMessage={printMessage}
-              onScan={handleScan}
-              onLocate={handleLocate}
-              onResetRack={() => setScanned([])}
-              onEdit={setEditIndex}
-              onReleaseAsk={setPendingRelease}
-              onReleaseConfirm={handleRelease}
-              onReleaseCancel={() => setPendingRelease(null)}
-              pendingRelease={pendingRelease}
-              hitKey={hitKey}
-              onPrintLoad={() => printOrDownload('carga', 'print')}
-              onDownloadLoad={() => printOrDownload('carga', 'download')}
-              onPrintVal={() => printOrDownload('val', 'print')}
-              onDownloadVal={() => printOrDownload('val', 'download')}
-            />
-          )}
-          {activeTab === 'lista' && (
-            <PatientListView
-              cfg={cfg}
-              locations={[
-                ...built.locations,
-                ...filteredOut.map((r) => ({
-                  r,
-                  prog: r.prog,
-                  gel: null,
-                  gid: 'out',
-                  pos: null,
-                  c1: 1,
-                  c2: r.pat.length,
-                  cl: '',
-                  ln: r.pat,
-                  half: null,
-                  excl: true,
-                  out: true,
-                })),
-              ]}
-              pdf={pdf}
-              gelTsv={built.gelTsv}
-              copyMessage={copyMessage}
-              onCopy={async (text) => {
-                try {
-                  await navigator.clipboard.writeText(text)
-                  setCopyMessage('Copiado. Se puede pegar en Excel.')
-                } catch {
-                  setCopyMessage('No se pudo copiar en este navegador.')
-                }
-              }}
-            />
-          )}
-          {activeTab === 'hist' && <HistoryView runs={runs} onClear={clearHistory} />}
-          {activeTab === 'ayuda' && <HelpView />}
-          {activeTab === 'cfg' && (
-            <ConfigView cfg={cfg} onChange={saveCfg} onRestore={restoreDefaults} />
-          )}
-        </>
+      {activeTab === 'geles' && (
+        <GelsView
+          cfg={cfg}
+          programs={programs}
+          locations={built.locations}
+          excluded={built.excluded}
+          filteredOut={filteredOut}
+          gelCount={built.gelCount}
+          emptyLanes={built.emptyLanes}
+          bad={parsed.bad}
+          dup={parsed.dup}
+          scanned={scanned}
+          scanMessage={scanMessage}
+          locateMessage={locateMessage}
+          scanExtra={scanExtra}
+          printMessage={printMessage}
+          onScan={handleScan}
+          onLocate={handleLocate}
+          onResetRack={() => setScanned([])}
+          onEdit={setEditIndex}
+          onReleaseAsk={setPendingRelease}
+          onReleaseConfirm={handleRelease}
+          onReleaseCancel={() => setPendingRelease(null)}
+          pendingRelease={pendingRelease}
+          hitKey={hitKey}
+          onPrintLoad={() => printOrDownload('carga', 'print')}
+          onDownloadLoad={() => printOrDownload('carga', 'download')}
+          onPrintVal={() => printOrDownload('val', 'print')}
+          onDownloadVal={() => printOrDownload('val', 'download')}
+        />
+      )}
+      {activeTab === 'lista' && (
+        <PatientListView
+          cfg={cfg}
+          locations={[
+            ...built.locations,
+            ...filteredOut.map((r) => ({
+              r,
+              prog: r.prog,
+              gel: null,
+              gid: 'out',
+              pos: null,
+              c1: 1,
+              c2: r.pat.length,
+              cl: '',
+              ln: r.pat,
+              half: null,
+              excl: true,
+              out: true,
+            })),
+          ]}
+          pdf={pdf}
+          gelTsv={built.gelTsv}
+          copyMessage={copyMessage}
+          onCopy={async (text) => {
+            try {
+              await navigator.clipboard.writeText(text)
+              setCopyMessage('Copiado. Se puede pegar en Excel.')
+            } catch {
+              setCopyMessage('No se pudo copiar en este navegador.')
+            }
+          }}
+        />
+      )}
+      {activeTab === 'hist' && <HistoryView runs={runs} onClear={clearHistory} />}
+      {activeTab === 'ayuda' && <HelpView />}
+      {activeTab === 'cfg' && (
+        <ConfigView cfg={cfg} onChange={saveCfg} onRestore={restoreDefaults} />
       )}
       {editIndex != null && samples[editIndex] && (
         <EditSampleDialog

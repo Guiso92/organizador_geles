@@ -43,6 +43,11 @@ export function HelpView() {
           <b>Imprimí las hojas de carga</b> y las de validación. Al terminar, copiá el listado si lo
           necesitás y vaciá la lista.
         </li>
+        <li>
+          <b>Sin red:</b> instalá la app en el navegador (Agregar a la pantalla de inicio / Instalar
+          aplicación). Después de abrirla una vez online, podés usarla offline: los datos quedan en
+          este equipo.
+        </li>
       </ol>
     </section>
   )
