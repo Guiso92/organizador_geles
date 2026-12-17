@@ -45,8 +45,8 @@ export function HelpView() {
         </li>
         <li>
           <b>Sin red:</b> instalá la app en el navegador (Agregar a la pantalla de inicio / Instalar
-          aplicación). Después de abrirla una vez online, podés usarla offline: los datos quedan en
-          este equipo.
+          aplicación). Después de abrirla una vez online, podés usarla offline. Los datos duran solo
+          mientras la pestaña o la app siga abierta; al cerrarla se borra todo.
         </li>
       </ol>
     </section>

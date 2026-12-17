@@ -1,7 +1,7 @@
 export function loadJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback
   try {
-    const raw = localStorage.getItem(key)
+    const raw = sessionStorage.getItem(key)
     return raw == null ? fallback : (JSON.parse(raw) as T)
   } catch {
     return fallback
@@ -11,7 +11,7 @@ export function loadJson<T>(key: string, fallback: T): T {
 export function saveJson(key: string, value: unknown) {
   if (typeof window === 'undefined') return
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    sessionStorage.setItem(key, JSON.stringify(value))
   } catch {
   }
 }
@@ -19,7 +19,7 @@ export function saveJson(key: string, value: unknown) {
 export function loadString(key: string, fallback = ''): string {
   if (typeof window === 'undefined') return fallback
   try {
-    return localStorage.getItem(key) ?? fallback
+    return sessionStorage.getItem(key) ?? fallback
   } catch {
     return fallback
   }
@@ -28,7 +28,7 @@ export function loadString(key: string, fallback = ''): string {
 export function saveString(key: string, value: string) {
   if (typeof window === 'undefined') return
   try {
-    localStorage.setItem(key, value)
+    sessionStorage.setItem(key, value)
   } catch {
   }
 }
@@ -36,7 +36,7 @@ export function saveString(key: string, value: string) {
 export function removeKeys(keys: readonly string[]) {
   if (typeof window === 'undefined') return
   try {
-    for (const key of keys) localStorage.removeItem(key)
+    for (const key of keys) sessionStorage.removeItem(key)
   } catch {
   }
 }
