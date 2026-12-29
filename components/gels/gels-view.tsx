@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { ScanInput } from '@/components/gels/scan-input'
 import { FULL_LANES } from '@/lib/config/defaults'
 import { glyph, patOf, patText } from '@/lib/config/helpers'
 import { formatShort, todayStart } from '@/lib/samples/dates'
@@ -67,8 +68,6 @@ export function GelsView({
   onPrintVal,
   onDownloadVal,
 }: GelsViewProps) {
-  const [scanValue, setScanValue] = useState('')
-  const [locateValue, setLocateValue] = useState('')
   const [afQ, setAfQ] = useState('')
   const t0 = todayStart()
 
@@ -98,21 +97,7 @@ export function GelsView({
           <label className="intro" htmlFor="scn">
             Escaneá cada tubo
           </label>
-          <input
-            id="scn"
-            value={scanValue}
-            autoComplete="off"
-            inputMode="numeric"
-            placeholder="Número de ingreso"
-            onChange={(event) => setScanValue(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              event.preventDefault()
-              const v = scanValue.trim()
-              setScanValue('')
-              if (v) onScan(v)
-            }}
-          />
+          <ScanInput id="scn" placeholder="Número de ingreso" onSubmit={onScan} />
           {scanMessage && <p className="msg-line">{scanMessage}</p>}
           <div>{scanExtra}</div>
         </div>
@@ -164,21 +149,7 @@ export function GelsView({
           <label htmlFor="ub">
             <b>Ubicar tubo</b>
           </label>
-          <input
-            id="ub"
-            value={locateValue}
-            autoComplete="off"
-            inputMode="numeric"
-            placeholder="Número de ingreso o código del tubo"
-            onChange={(event) => setLocateValue(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              event.preventDefault()
-              const v = locateValue.trim()
-              setLocateValue('')
-              if (v) onLocate(v)
-            }}
-          />
+          <ScanInput id="ub" placeholder="Número de ingreso o código del tubo" onSubmit={onLocate} />
           <div>{locateMessage}</div>
         </div>
 

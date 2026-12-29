@@ -73,10 +73,8 @@ export function OrganizerApp() {
     const tab = loadString(STORAGE_KEYS.tab)
     if (['pdf', 'geles', 'lista', 'hist', 'ayuda', 'cfg'].includes(tab)) {
       setActiveTab(tab as TabId)
-    } else if (pdf) {
-      setActiveTab('geles')
     }
-  }, [pdf])
+  }, [])
 
   function navigate(tab: TabId) {
     setActiveTab(tab)
