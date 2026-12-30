@@ -16,7 +16,7 @@ export function buildLoadSheetsHtml(
 ) {
   const gels = new Map<number, LocationEntry[]>()
   for (const e of locations) {
-    if (e.excl || e.gel == null) continue
+    if (e.excl || e.gel == null || e.r.disc) continue
     if (!gels.has(e.gel)) gels.set(e.gel, [])
     gels.get(e.gel)!.push(e)
   }
@@ -44,20 +44,23 @@ export function buildLoadSheetsHtml(
     const cell = (p: number) => {
       const x = (byPos[p] || []).sort((a, b) => (a.half || 0) - (b.half || 0))
       if (!x.length) return `<div class="c v"><div class="p">Posición ${p}</div>vacía</div>`
-      return `<div class="c${x.length > 1 ? ' two' : ''}"><div class="p">Posición ${p}</div>${x
-        .map((e) => {
+      const partida = x[0].half != null
+      const lugares = partida ? [0, 1].map((lado) => x.find((e) => e.half === lado)) : [x[0]]
+      return `<div class="c${partida ? ' two' : ''}"><div class="p">Posición ${p}</div>${lugares
+        .map((e, lado) => {
+          if (!e) return `<div class="libre">${lado ? 'derecha' : 'izquierda'} vacía</div>`
           const nl =
             cfg.order === 'listado' && pdf && pdfIdx(pdf, e.r.id) < 1e9
               ? `n.º ${pdfIdx(pdf, e.r.id) + 1} del listado · `
               : ''
           return `<div><div class="i">${e.r.id}<small>${nl}${e.r.m}${
-            x.length > 1 || e.cl.includes(',') ? ` · calles ${e.cl}` : ''
+            partida || e.cl.includes(',') ? ` · calles ${e.cl}` : ''
           }${e.r.pri ? ' · PRIORIDAD' : ''}${e.r.rep ? ' · REPETICIÓN' : ''}</small></div></div>`
         })
         .join('')}</div>`
     }
     const rows = [7, 8, 9, 4, 5, 6, 1, 2, 3]
-    h += `<div class="hj"><h2>Gel ${g} · ${es[0].prog}</h2><p class="sub">Programa del equipo: <b>${es[0].prog}</b> · ${es.length} muestras · ${orderLabel} · ${new Date().toLocaleDateString('es-AR')}</p>
+    h += `<div class="hj"><h2>Gel ${g} · ${es[0].prog}${es[0].incompleto ? ' · INCOMPLETO' : ''}</h2><p class="sub">Programa del equipo: <b>${es[0].prog}</b> · ${es.length} muestras · ${orderLabel} · ${new Date().toLocaleDateString('es-AR')}</p>
 <div class="g">${colT.map((t, c) => `<div class="ch">Col. ${c + 1}: ${t}</div>`).join('')}</div>
 <div class="g">${rows.map(cell).join('')}</div><div class="ab">▲ arriba · fila de abajo = posiciones 1-2-3 (como en el gel)</div>
 <table><thead><tr><th>Lugar gradilla</th><th>Posición</th><th>Ingreso</th><th>Muestra</th><th>Calles / antisueros</th><th>Cargado</th></tr></thead><tbody>

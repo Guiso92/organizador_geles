@@ -51,6 +51,7 @@ export function parseSamples(cfg: AppConfig, samples: WorkSample[]) {
     seen.add(k)
 
     rows.push({
+      uid: sample.uid,
       i,
       id,
       m,

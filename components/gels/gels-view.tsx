@@ -1,16 +1,16 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { Lugar, Manejo } from '@/components/gels/gel-board'
+import { ProgramBlock } from '@/components/gels/program-block'
 import { ScanInput } from '@/components/gels/scan-input'
-import { FULL_LANES } from '@/lib/config/defaults'
-import { glyph, patOf, patText } from '@/lib/config/helpers'
-import { formatShort, todayStart } from '@/lib/samples/dates'
+import { SelectionBar } from '@/components/gels/selection-bar'
+import type { Destino } from '@/lib/acomodo-geles'
+import { formatShort } from '@/lib/samples/dates'
 import { tubeKey } from '@/lib/samples/identifiers'
-import { gridStyle, posOf } from '@/lib/samples/positions'
-import type { AppConfig, LocationEntry, PackProgram, ParsedRow } from '@/lib/types'
+import type { LocationEntry, PackProgram, ParsedRow } from '@/lib/types'
 
 type GelsViewProps = {
-  cfg: AppConfig
   programs: PackProgram[]
   locations: LocationEntry[]
   excluded: LocationEntry[]
@@ -27,11 +27,19 @@ type GelsViewProps = {
   onScan: (value: string) => void
   onLocate: (value: string) => void
   onResetRack: () => void
-  onEdit: (index: number) => void
-  onReleaseAsk: (gel: number) => void
-  onReleaseConfirm: (gel: number) => void
+  onEdit: (uid: string) => void
+  puedeDeshacer: (prog: string) => boolean
+  destinosDe: (prog: string, uid: string) => Set<string>
+  onMover: (prog: string, uid: string, destino: Destino | null) => string | undefined
+  onDeshacer: (prog: string) => void
+  onGelNuevo: (prog: string) => void
+  onCompletar: (prog: string) => string | undefined
+  onReacomodar: (prog: string) => void
+  onAceptar: (prog: string, gid: string) => void
+  onReleaseAsk: (gid: string) => void
+  onReleaseConfirm: (prog: string, gid: string) => void
   onReleaseCancel: () => void
-  pendingRelease: number | null
+  pendingRelease: string | null
   hitKey: string | null
   onPrintLoad: () => void
   onDownloadLoad: () => void
@@ -39,8 +47,9 @@ type GelsViewProps = {
   onDownloadVal: () => void
 }
 
+const SIN_DESTINOS = new Set<string>()
+
 export function GelsView({
-  cfg,
   programs,
   locations,
   excluded,
@@ -58,6 +67,14 @@ export function GelsView({
   onLocate,
   onResetRack,
   onEdit,
+  puedeDeshacer,
+  destinosDe,
+  onMover,
+  onDeshacer,
+  onGelNuevo,
+  onCompletar,
+  onReacomodar,
+  onAceptar,
   onReleaseAsk,
   onReleaseConfirm,
   onReleaseCancel,
@@ -69,23 +86,84 @@ export function GelsView({
   onDownloadVal,
 }: GelsViewProps) {
   const [afQ, setAfQ] = useState('')
-  const t0 = todayStart()
+  const [marcada, setMarcada] = useState<{ prog: string; uid: string } | null>(null)
+  const [error, setError] = useState('')
+
+  const seleccion = useMemo(() => {
+    if (!marcada) return null
+    const entry = locations.find((e) => e.prog === marcada.prog && e.r.uid === marcada.uid)
+    return entry ? { prog: marcada.prog, uid: marcada.uid, row: entry.r, ubicada: entry.pos != null } : null
+  }, [marcada, locations])
+
+  const activa = !!seleccion || !!error
+  useEffect(() => {
+    if (!activa) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setMarcada(null)
+      setError('')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [activa])
+
+  const permitidos = seleccion ? destinosDe(seleccion.prog, seleccion.uid) : SIN_DESTINOS
+
+  function limpiar() {
+    setMarcada(null)
+    setError('')
+  }
+
+  function moverSeleccion(prog: string, destino: Lugar | null) {
+    if (!seleccion) return
+    if (seleccion.prog !== prog) {
+      setError(`${seleccion.prog} y ${prog} no se mezclan en un mismo gel.`)
+      return
+    }
+    const problema = onMover(prog, seleccion.uid, destino)
+    if (problema) setError(problema)
+    else limpiar()
+  }
+
+  function manejoDe(prog: string): Manejo {
+    const propia = seleccion?.prog === prog
+    return {
+      uid: propia ? seleccion.uid : null,
+      permitidos: propia ? permitidos : SIN_DESTINOS,
+      onTocar: (row, lugar) => {
+        if (!seleccion || (!lugar && row && row.uid !== seleccion.uid)) {
+          setError('')
+          if (row) setMarcada({ prog, uid: row.uid })
+          return
+        }
+        if (row?.uid === seleccion.uid) limpiar()
+        else moverSeleccion(prog, lugar)
+      },
+      onArrastrar: (row) => {
+        setError('')
+        setMarcada({ prog, uid: row.uid })
+      },
+      onSoltar: (lugar) => moverSeleccion(prog, lugar),
+      onFinArrastre: () => setMarcada(null),
+    }
+  }
 
   const rack = useMemo(
-    () =>
-      locations
-        .filter((e) => !e.excl && !e.r.disc)
-        .sort(
-          (a, b) =>
-            (a.gel ?? 0) - (b.gel ?? 0) || (a.pos ?? 0) - (b.pos ?? 0) || (a.half || 0) - (b.half || 0),
-        ),
+    () => locations.filter((e) => e.rk).sort((a, b) => a.rk! - b.rk!),
     [locations],
   )
 
   const scannedCount = rack.filter((e) => scanned.includes(tubeKey(e.r.id, e.r.m))).length
 
   const afuera = [
-    ...excluded.map((e) => ({ r: e.r, why: `Pendiente · ${e.prog} (no llena un gel)` })),
+    ...excluded.map((e) => ({
+      r: e.r,
+      why: e.enCurso
+        ? `En el gel en curso · ${e.prog}`
+        : e.gel != null
+          ? `En el gel ${e.gel}, incompleto · ${e.prog}`
+          : `Pendiente · ${e.prog} (no llena un gel)`,
+    })),
     ...filteredOut.map((r) => ({ r, why: 'Fuera del filtro' })),
   ]
 
@@ -109,13 +187,13 @@ export function GelsView({
             </p>
             <div className="rack">
               {(() => {
-                let last: number | null = null
+                let last: string | null = null
                 const nodes: React.ReactNode[] = []
                 for (const e of rack) {
-                  if (e.gel !== last) {
-                    last = e.gel
+                  if (e.gid !== last) {
+                    last = e.gid
                     nodes.push(
-                      <div className="rack-group" key={`g-${e.gel}`}>
+                      <div className="rack-group" key={`g-${e.gid}`}>
                         <b>
                           Gel {e.gel} · {e.prog}
                         </b>
@@ -124,7 +202,7 @@ export function GelsView({
                   }
                   const on = scanned.includes(tubeKey(e.r.id, e.r.m))
                   nodes.push(
-                    <div className={on ? 'rack-cell on' : 'rack-cell'} key={`${e.rk}-${e.r.id}`}>
+                    <div className={on ? 'rack-cell on' : 'rack-cell'} key={e.r.uid}>
                       <span>{e.rk}</span>
                       <small>{String(e.r.id).slice(-4)}</small>
                       <i>
@@ -203,8 +281,8 @@ export function GelsView({
                         .toLowerCase()
                         .includes(q)
                     })
-                    .map(({ r, why }, index) => (
-                      <tr key={`${r.id}-${r.m}-${index}`}>
+                    .map(({ r, why }) => (
+                      <tr key={r.uid}>
                         <td>
                           <b>{r.id}</b>
                         </td>
@@ -251,186 +329,58 @@ export function GelsView({
         {!programs.length ? (
           <p className="table-empty">Todavía no hay muestras cargadas.</p>
         ) : (
-          (() => {
-            let gelCounter = 0
-            return programs.map((P) => (
-            <div className="program-block" key={P.prog}>
-              <h3>{P.prog}</h3>
-              <p className="intro">
-                {P.n} muestra{P.n > 1 ? 's' : ''} →{' '}
-                {P.gels.filter((g) => !(cfg.full !== false && !g.complete)).length} gel
-                {P.gels.length !== 1 ? 'es' : ''}
-                {P.pending.length ? ` · ${P.pending.length} pendiente${P.pending.length > 1 ? 's' : ''}` : ''}
-              </p>
-              <div className="gels-stack">
-                {P.gels.map((g, gi) => {
-                  const incomplete = cfg.full !== false && !g.complete
-                  const gelLabel = incomplete ? null : ++gelCounter
-                  const gid = incomplete
-                    ? `x${gi}-${P.prog.replace(/\W/g, '').toLowerCase()}`
-                    : String(gelLabel)
-
-                  const cells: Record<
-                    number,
-                    { t: string | null; pat: string[]; half: boolean; s: ParsedRow[] }
-                  > = {}
-                  g.cols.forEach((c, ci) => {
-                    c.s.forEach((r, si) => {
-                      if (!r) return
-                      const row = c.half ? Math.floor(si / 2) : si
-                      const pos = posOf(ci, row)
-                      ;(cells[pos] = cells[pos] || { t: c.t, pat: c.pat, half: c.half, s: [] }).s.push(r)
-                    })
-                  })
-
-                  const vok = g.cols.every((c) => c.s.every((r) => !r || r.pk === c.t))
-
-                  return (
-                    <div className={incomplete ? 'gel-board inc' : 'gel-board'} key={`${P.prog}-${gi}`}>
-                      <header>
-                        <span>
-                          {incomplete
-                            ? `Gel incompleto · ${P.prog} · EXCLUIDO`
-                            : `Gel ${gelLabel} · ${P.prog}`}
-                        </span>
-                        <span>{Object.keys(cells).length} de 9 posiciones</span>
-                      </header>
-                      {!incomplete && gelLabel != null && (
-                        <div className="lib-wrap">
-                          {pendingRelease === gelLabel ? (
-                            <>
-                              <b>¿El gel {gelLabel} se corrió de verdad?</b>
-                              <button
-                                className="primary-button"
-                                type="button"
-                                onClick={() => onReleaseConfirm(gelLabel)}
-                              >
-                                Sí, se corrió: liberar
-                              </button>
-                              <button className="secondary-button" type="button" onClick={onReleaseCancel}>
-                                No
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              className="secondary-button"
-                              type="button"
-                              onClick={() => onReleaseAsk(gelLabel)}
-                            >
-                              ✓ Marcar gel {gelLabel} como corrido
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      <div className="col-heads">
-                        {g.cols.map((c, ci) => (
-                          <span key={ci}>
-                            Col. {ci + 1}:{' '}
-                            {c.half
-                              ? `${patText(c.pat)} · ${patText(c.pat)}`
-                              : c.t === FULL_LANES.join(' ')
-                                ? 'completa'
-                                : patText(c.pat)}
-                          </span>
-                        ))}
-                      </div>
-                      {!incomplete && (
-                        <p className={vok ? 'vchk' : 'vchk bad'}>
-                          {vok
-                            ? '✓ Antisueros verificados: cada columna lleva el mismo patrón de calles.'
-                            : '⚠ Hay una columna con patrones de calles distintos: revisar.'}
-                        </p>
-                      )}
-                      <div className="sqs">
-                        {Array.from({ length: 9 }, (_, i) => {
-                          const pos = i + 1
-                          const q = cells[pos]
-                          const style = gridStyle(pos)
-                          const isHit = hitKey === `q-${gid}-${pos}`
-                          return (
-                            <div
-                              className={isHit ? 'sq hit' : 'sq'}
-                              id={`q-${gid}-${pos}`}
-                              key={pos}
-                              style={{ gridRow: style.gridRow, gridColumn: style.gridColumn }}
-                            >
-                              <div className="ls">
-                                {!q
-                                  ? Array.from({ length: 6 }, (_, lane) => (
-                                      <div className="l e" key={lane} />
-                                    ))
-                                  : q.s.flatMap((r, j) =>
-                                      q.pat.map((a) => (
-                                        <div
-                                          className={`l ${r.disc ? 'd' : r.rep ? 'rp' : `s${j % 2}`}`}
-                                          key={`${r.id}-${a}-${j}`}
-                                          title={`${r.id}: ${a}`}
-                                        >
-                                          {r.disc ? '' : glyph(a)}
-                                        </div>
-                                      )),
-                                    )}
-                              </div>
-                              <div className="ids">
-                                {q?.s.map((r, j) => (
-                                  <button
-                                    type="button"
-                                    className={`k${j % 2}${r.disc ? ' dsc' : ''}`}
-                                    key={`${r.id}-${j}`}
-                                    onClick={() => onEdit(r.i)}
-                                  >
-                                    {r.id}
-                                    {r.pri && <span className="pri">PRIORIDAD</span>}
-                                    {r.rep && <span className="pri rpt">REPETICIÓN</span>}
-                                  </button>
-                                ))}
-                              </div>
-                              <small>
-                                Posición {pos}
-                                {!q ? ' · vacía' : ''}
-                              </small>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )
-                })}
-
-                {P.pending.length > 0 && (
-                  <div className="pend-box">
-                    <header>
-                      <b>
-                        Pendientes · {P.prog} · {P.pending.length} muestra
-                        {P.pending.length > 1 ? 's' : ''}
-                      </b>
-                      <span>No alcanzan para un gel lleno, quedan para la próxima corrida.</span>
-                    </header>
-                    <div className="pcs">
-                      {P.pending.map((r) => (
-                        <button
-                          type="button"
-                          className="pc"
-                          key={`${r.id}-${r.m}-${r.i}`}
-                          onClick={() => onEdit(r.i)}
-                        >
-                          <span>{r.id}</span>
-                          <small>
-                            {r.m} · {r.pk === FULL_LANES.join(' ') ? 'completa' : patText(r.pat)}
-                            {r.rep ? ' · REPETICIÓN' : ''}
-                            {r.fe ? ` · promesa ${formatShort(r.fe)}` : ''}
-                          </small>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-            ))
-          })()
+          programs.map((program) => (
+            <ProgramBlock
+              key={program.prog}
+              program={program}
+              manejo={manejoDe(program.prog)}
+              selectedHalf={!!seleccion?.row.half}
+              hitKey={hitKey}
+              pendingRelease={pendingRelease}
+              puedeDeshacer={puedeDeshacer(program.prog)}
+              onReleaseAsk={onReleaseAsk}
+              onReleaseConfirm={(gid) => {
+                limpiar()
+                onReleaseConfirm(program.prog, gid)
+              }}
+              onReleaseCancel={onReleaseCancel}
+              onAceptar={(gid) => {
+                limpiar()
+                onAceptar(program.prog, gid)
+              }}
+              onDeshacer={() => {
+                limpiar()
+                onDeshacer(program.prog)
+              }}
+              onGelNuevo={() => {
+                setError('')
+                onGelNuevo(program.prog)
+              }}
+              onCompletar={() => {
+                setMarcada(null)
+                setError(onCompletar(program.prog) ?? '')
+              }}
+              onReacomodar={() => {
+                limpiar()
+                onReacomodar(program.prog)
+              }}
+            />
+          ))
         )}
       </section>
+      {activa && (
+        <SelectionBar
+          row={seleccion?.row ?? null}
+          error={error}
+          ubicada={!!seleccion?.ubicada}
+          onPendientes={() => seleccion && moverSeleccion(seleccion.prog, null)}
+          onEditar={() => {
+            if (seleccion) onEdit(seleccion.uid)
+            limpiar()
+          }}
+          onCancelar={limpiar}
+        />
+      )}
       <div className="print-root" id="hojas" aria-hidden />
     </div>
   )

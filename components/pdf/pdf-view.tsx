@@ -73,6 +73,7 @@ export function PdfView({
   const [manualMsg, setManualMsg] = useState('')
   const [needOrder, setNeedOrder] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [rawDraft, setRawDraft] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const practice = cfg.p[draftCode]
@@ -231,7 +232,7 @@ export function PdfView({
                 onChange={(event) => onFilters({ ...filters, b: event.target.value })}
               />
             </label>
-            <label className="opt-row">
+            <label className="priority-label">
               <input
                 type="checkbox"
                 checked={!!filters.p}
@@ -368,7 +369,7 @@ export function PdfView({
                 placeholder="dd/mm/aaaa"
               />
             </label>
-            <label className="opt-row">
+            <label className="priority-label">
               <input
                 type="checkbox"
                 checked={draftPriority}
@@ -386,10 +387,14 @@ export function PdfView({
         <details className="raw-list">
           <summary>Ver o editar la lista de muestras</summary>
           <textarea
-            value={rawText}
+            value={rawDraft ?? rawText}
             spellCheck={false}
             aria-label="Lista de muestras"
-            onChange={(event) => onRawChange(event.target.value)}
+            onChange={(event) => setRawDraft(event.target.value)}
+            onBlur={() => {
+              if (rawDraft != null && rawDraft !== rawText) onRawChange(rawDraft)
+              setRawDraft(null)
+            }}
           />
           <div className="row-actions">
             <button className="secondary-button" type="button" onClick={onClear}>

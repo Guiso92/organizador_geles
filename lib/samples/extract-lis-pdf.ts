@@ -1,5 +1,6 @@
 import { findPractice, sampleTypesOf } from '@/lib/config/helpers'
 import { dateIn, formatLong, formatShort, parseDate } from '@/lib/samples/dates'
+import { PREFIJO_INGRESO } from '@/lib/samples/identifiers'
 import type { AppConfig, PdfCache, PdfPatient } from '@/lib/types'
 
 async function pdfLines(file: File, onProgress?: (msg: string) => void) {
@@ -44,7 +45,7 @@ async function pdfLines(file: File, onProgress?: (msg: string) => void) {
   return lines
 }
 
-const PAT = /^\s*(?:[A-Za-z]{2}\s?)((?:\d\s?){7}\d)(\d?)\s*(.*)$/
+const PAT = new RegExp(`^\\s*${PREFIJO_INGRESO}\\s?((?:\\d\\s?){7}\\d)(\\d?)\\s*(.*)$`)
 
 function edadDe(info: string) {
   const m =

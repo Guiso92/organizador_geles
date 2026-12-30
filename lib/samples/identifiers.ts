@@ -1,7 +1,11 @@
 import { norm } from '@/lib/config/helpers'
 
+export const PREFIJO_INGRESO = '(?:[A-Za-z]{2}|\\d[A-Za-z]|[A-Za-z]\\d)'
+
+const PREFIJO = new RegExp(`^\\s*${PREFIJO_INGRESO}\\s?(?=\\d{8})`)
+
 export function cleanId(value: string) {
-  const s = String(value)
+  const s = String(value).replace(PREFIJO, '')
   if (/^\s*\d{8}-\d+\s*$/.test(s)) return s.trim()
   const raw = s.replace(/\D/g, '')
   if (raw.length === 12 && raw[0] === '1') return raw.slice(1, 9)

@@ -1,7 +1,5 @@
-import { FULL_LANES } from '@/lib/config/defaults'
-import { formatShort } from '@/lib/samples/dates'
 import { posOf } from '@/lib/samples/positions'
-import type { AppConfig, LocationEntry, PackProgram, ParsedRow } from '@/lib/types'
+import type { LocationEntry, PackProgram } from '@/lib/types'
 
 export type BuildResult = {
   locations: LocationEntry[]
@@ -9,10 +7,9 @@ export type BuildResult = {
   gelCount: number
   emptyLanes: number
   gelTsv: string
-  programsHtmlMeta: PackProgram[]
 }
 
-export function buildLocations(cfg: AppConfig, programs: PackProgram[]): BuildResult {
+export function buildLocations(programs: PackProgram[]): BuildResult {
   const locations: LocationEntry[] = []
   const excluded: LocationEntry[] = []
   let gelCount = 0
@@ -21,10 +18,11 @@ export function buildLocations(cfg: AppConfig, programs: PackProgram[]): BuildRe
     'Gel\tPrograma\tPosición\tFila/columna\tCalles\tIngreso\tMuestra\tCódigos\tAntisueros\tFecha de promesa\n'
 
   for (const P of programs) {
-    for (const [gi, g] of P.gels.entries()) {
-      const incomplete = cfg.full !== false && !g.complete
-      const lab = incomplete ? null : ++gelCount
-      const gid = incomplete ? `x${gi}-${P.prog.replace(/\W/g, '').toLowerCase()}` : String(lab)
+    for (const g of P.gels) {
+      if (!g.excl) {
+        gelCount++
+        emptyLanes += g.callesVacias
+      }
 
       g.cols.forEach((c, ci) => {
         c.s.forEach((r, si) => {
@@ -34,38 +32,28 @@ export function buildLocations(cfg: AppConfig, programs: PackProgram[]): BuildRe
           const pos = posOf(ci, row)
           const ln = c.pat
           const c1 = half === 1 ? ln.length + 1 : 1
-          const cl = `${c1}–${c1 + ln.length - 1}`
+          const c2 = c1 + ln.length - 1
+          const cl = `${c1}–${c2}`
           const entry: LocationEntry = {
             r,
             prog: P.prog,
-            gel: lab,
-            gid,
+            gel: g.numero,
+            gid: g.gid,
             pos,
             c1,
-            c2: c1 + ln.length - 1,
+            c2,
             cl,
             ln,
             half,
-            excl: incomplete,
+            excl: g.excl,
+            enCurso: g.enCurso,
+            incompleto: g.faltan.length > 0,
           }
           locations.push(entry)
-          if (incomplete && !r.disc) excluded.push(entry)
-          gelTsv += `${incomplete ? 'EXCLUIDA (gel incompleto)' : lab}\t${P.prog}\t${pos}\tfila\t${cl}\t${r.id}${r.disc ? ' (DESCARTADA)' : ''}\t${r.m}\t${r.cs.join('+')}\t${ln.join(' ')}\t${r.fe ? r.fe.toLocaleString('es-AR') : ''}\n`
+          if (g.excl && !r.disc) excluded.push(entry)
+          gelTsv += `${g.excl ? 'EXCLUIDA (gel incompleto)' : g.numero}\t${P.prog}\t${pos}\tfila\t${cl}\t${r.id}${r.disc ? ' (DESCARTADA)' : ''}\t${r.m}\t${r.cs.join('+')}\t${ln.join(' ')}\t${r.fe ? r.fe.toLocaleString('es-AR') : ''}\n`
         })
       })
-
-      if (!incomplete) {
-        for (let pos = 1; pos <= 9; pos++) {
-          const used = g.cols.some((c, ci) =>
-            c.s.some((r, si) => {
-              if (!r) return false
-              const row = c.half ? Math.floor(si / 2) : si
-              return posOf(ci, row) === pos
-            }),
-          )
-          if (!used) emptyLanes += 6
-        }
-      }
     }
 
     for (const r of P.pending) {
@@ -94,13 +82,5 @@ export function buildLocations(cfg: AppConfig, programs: PackProgram[]): BuildRe
     e.rk = i + 1
   })
 
-  return { locations, excluded, gelCount, emptyLanes, gelTsv, programsHtmlMeta: programs }
-}
-
-export function isFullPattern(pk: string) {
-  return pk === FULL_LANES.join(' ')
-}
-
-export function formatPromise(row: ParsedRow) {
-  return row.fe ? formatShort(row.fe) : ''
+  return { locations, excluded, gelCount, emptyLanes, gelTsv }
 }

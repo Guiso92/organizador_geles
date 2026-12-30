@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { ConfigView } from '@/components/config/config-view'
 import { EditSampleDialog } from '@/components/edit/edit-sample-dialog'
 import { GelsView } from '@/components/gels/gels-view'
+import { LocationBoxes, type AvisoUbicacion } from '@/components/gels/location-boxes'
+import { RepeatBox, type RepeatDraft } from '@/components/gels/repeat-box'
 import { HelpView } from '@/components/help/help-view'
 import { HistoryView } from '@/components/history/history-view'
 import { AppShell } from '@/components/layout/app-shell'
@@ -11,6 +13,7 @@ import { PatientListView } from '@/components/list/patient-list-view'
 import { PdfView } from '@/components/pdf/pdf-view'
 import { LoadingPanel } from '@/components/ui/loading-panel'
 import { Notice } from '@/components/ui/notice'
+import { useAcomodo } from '@/hooks/use-acomodo'
 import { useConfig } from '@/hooks/use-config'
 import { useHistory } from '@/hooks/use-history'
 import { useLocalJson } from '@/hooks/use-local-json'
@@ -18,14 +21,30 @@ import { useSamples } from '@/hooks/use-samples'
 import { STORAGE_KEYS } from '@/lib/config/defaults'
 import { norm, patOf, patText, tubeSample } from '@/lib/config/helpers'
 import { loadString, saveString } from '@/lib/config/storage'
-import { formatCell } from '@/lib/samples/positions'
+import type { Acomodo } from '@/lib/acomodo-geles'
+import {
+  aceptarIncompleto,
+  acomodoDe,
+  agregarGel,
+  armarProgramas,
+  completarHuecos,
+  destinosPermitidos,
+  firmar,
+  mismaFirma,
+  moverAMano,
+  quitarGel,
+  reacomodar,
+  sincronizar,
+  type AcomodoProgramas,
+  type Contexto,
+} from '@/lib/samples/acomodo-programas'
 import { buildLocations } from '@/lib/samples/build-locations'
 import { extractLISPdf, samplesOfPatient } from '@/lib/samples/extract-lis-pdf'
-import { filterOk, filtersActive } from '@/lib/samples/filters'
 import { historyKey, sampleKey, tubeKey } from '@/lib/samples/identifiers'
-import { packRows } from '@/lib/samples/pack'
+import { ordenarFilas, type FilasPrograma } from '@/lib/samples/pack'
 import { parseSamples } from '@/lib/samples/parse-rows'
 import { createEmptySample, samplesToText, textToSamples } from '@/lib/samples/serialize'
+import { nuevoUid } from '@/lib/samples/uid'
 import {
   buildLoadSheetsHtml,
   buildValidationSheetsHtml,
@@ -33,7 +52,6 @@ import {
 } from '@/lib/print/sheets'
 import type {
   GelOrder,
-  LocationEntry,
   PdfCache,
   TabId,
   WorkFilters,
@@ -43,7 +61,16 @@ import type {
 export function OrganizerApp() {
   const { cfg, ready: cfgReady, save: saveCfg, setOrder, restoreDefaults } = useConfig()
   const { samples, ready: samplesReady, saveSamples } = useSamples()
-  const { hist, runs, releaseGel, clearHistory } = useHistory()
+  const { hist, runs, recordRun, clearHistory } = useHistory()
+  const {
+    acomodos,
+    firma,
+    ready: acomodoReady,
+    guardar: guardarAcomodo,
+    cambiarAMano,
+    deshacer,
+    puedeDeshacer,
+  } = useAcomodo()
   const { value: filters, setValue: setFilters } = useLocalJson<WorkFilters>(STORAGE_KEYS.flt, {})
   const { value: scanned, setValue: setScanned } = useLocalJson<string[]>(STORAGE_KEYS.scn, [])
   const { value: pdf, setValue: setPdf } = useLocalJson<PdfCache | null>(STORAGE_KEYS.pdf, null)
@@ -53,21 +80,15 @@ export function OrganizerApp() {
   const [notice, setNotice] = useState('')
   const [pdfMessage, setPdfMessage] = useState('')
   const [scanMessage, setScanMessage] = useState('')
-  const [scanExtra, setScanExtra] = useState<React.ReactNode>(null)
-  const [locateMessage, setLocateMessage] = useState<React.ReactNode>(null)
+  const [scanAviso, setScanAviso] = useState<AvisoUbicacion | null>(null)
+  const [locateAviso, setLocateAviso] = useState<AvisoUbicacion | null>(null)
+  const [locateMissing, setLocateMissing] = useState('')
   const [printMessage, setPrintMessage] = useState('')
   const [copyMessage, setCopyMessage] = useState('')
-  const [editIndex, setEditIndex] = useState<number | null>(null)
-  const [pendingRelease, setPendingRelease] = useState<number | null>(null)
+  const [editUid, setEditUid] = useState<string | null>(null)
+  const [pendingRelease, setPendingRelease] = useState<string | null>(null)
   const [hitKey, setHitKey] = useState<string | null>(null)
-  const [repeatDraft, setRepeatDraft] = useState<{
-    id: string
-    m: string
-    cs: string[]
-    f: string
-    base: string[]
-    selected: string[]
-  } | null>(null)
+  const [repeatDraft, setRepeatDraft] = useState<RepeatDraft | null>(null)
 
   useEffect(() => {
     const tab = loadString(STORAGE_KEYS.tab)
@@ -82,51 +103,52 @@ export function OrganizerApp() {
   }
 
   const parsed = useMemo(() => parseSamples(cfg, samples), [cfg, samples])
-  const filteredRows = useMemo(() => {
-    if (!filtersActive(filters)) return parsed.rows
-    return parsed.rows.filter((row) => filterOk(filters, row))
-  }, [filters, parsed.rows])
-  const filteredOut = useMemo(() => {
-    if (!filtersActive(filters)) return []
-    return parsed.rows.filter((row) => !filterOk(filters, row))
-  }, [filters, parsed.rows])
+  const programas = useMemo(() => ordenarFilas(cfg, parsed.rows, pdf), [cfg, parsed.rows, pdf])
+  const { programs, filteredOut } = useMemo(
+    () => armarProgramas(acomodos, programas, filters, cfg.full !== false),
+    [acomodos, programas, filters, cfg.full],
+  )
+  const built = useMemo(() => buildLocations(programs), [programs])
+  const ready = cfgReady && samplesReady && acomodoReady
 
-  const programs = useMemo(() => packRows(cfg, filteredRows, pdf), [cfg, filteredRows, pdf])
-  const built = useMemo(() => buildLocations(cfg, programs), [cfg, programs])
+  useEffect(() => {
+    if (!ready || activeTab === 'pdf' || activeTab === 'cfg') return
+    const actual = firmar(programas, filters)
+    if (mismaFirma(actual, firma)) return
+    guardarAcomodo(sincronizar(acomodos, programas, filters, firma, nuevoUid), actual)
+  }, [ready, activeTab, programas, filters, firma, acomodos, guardarAcomodo])
 
   const rawText = useMemo(() => samplesToText(samples), [samples])
 
-  function locBox(hits: LocationEntry[]) {
-    return (
-      <>
-        {hits.map((h, index) =>
-          h.excl ? (
-            <div className="locate-box bad" key={index}>
-              <b>Pendiente</b>
-              <span>
-                {h.r.id} · {h.r.m}: no alcanza para un gel lleno.
-              </span>
-            </div>
-          ) : (
-            <div className="locate-box" key={index}>
-              {h.rk ? (
-                <span className="rack-place">
-                  Gradilla · lugar <b>{h.rk}</b>
-                </span>
-              ) : null}
-              <b>
-                Gel {h.gel} · Posición {h.pos}
-              </b>
-              <span className="locate-cell">{formatCell(h.pos!)}</span>
-              <span>
-                {h.r.id} · {h.r.m} · calles {h.cl} ({h.ln.join(' ')})
-                {h.half != null ? ` · mitad ${h.half ? 'derecha' : 'izquierda'}` : ''}
-              </span>
-            </div>
-          ),
-        )}
-      </>
-    )
+  function guardarLista(
+    next: WorkSample[],
+    calcular: (filas: FilasPrograma[]) => AcomodoProgramas = (filas) =>
+      sincronizar(acomodos, filas, filters, firma, nuevoUid),
+  ) {
+    const filas = ordenarFilas(cfg, parseSamples(cfg, next).rows, pdf)
+    const acomodo = calcular(filas)
+    saveSamples(next)
+    guardarAcomodo(acomodo, firmar(filas, filters))
+    return armarProgramas(acomodo, filas, filters, cfg.full !== false).programs
+  }
+
+  function agregarLeida(sample: WorkSample) {
+    const completos = new Set(programs.flatMap((p) => p.gels.filter((g) => g.complete).map((g) => g.gid)))
+    const next = guardarLista([...samples, sample])
+    setScanAviso({
+      uids: [sample.uid],
+      leido: true,
+      cerrados: next.flatMap((p) => p.gels.filter((g) => g.complete && !completos.has(g.gid)).map((g) => g.gid)),
+    })
+    setScanned((prev) => [...new Set([...prev, tubeKey(sample.id, sample.sample)])])
+  }
+
+  function contextoDe(prog: string): Contexto {
+    return { prog, filas: programas.find((p) => p.prog === prog)?.filas ?? [], filtros: filters }
+  }
+
+  function aplicarAMano(prog: string, next: Acomodo) {
+    if (next !== acomodoDe(acomodos, prog)) cambiarAMano(prog, next)
   }
 
   async function importPdf(file: File) {
@@ -168,7 +190,7 @@ export function OrganizerApp() {
         n++
       }
     }
-    await saveSamples(next)
+    guardarLista(next)
     setPdfMessage(`Se agregaron ${n} muestras del PDF.`)
     navigate('geles')
   }
@@ -183,7 +205,7 @@ export function OrganizerApp() {
   }
 
   async function handleScan(value: string) {
-    setScanExtra(null)
+    setScanAviso(null)
     setRepeatDraft(null)
     const k = sampleKey(value)
     const tm = tubeSample(cfg, value)
@@ -219,7 +241,7 @@ export function OrganizerApp() {
       setScanned((prev) => [...new Set([...prev, ...ms.map((m) => tubeKey(r.id, m))])])
       const hits = built.locations.filter((l) => sampleKey(l.r.id) === k && ms.includes(l.r.m))
       setScanMessage(`${r.id} · ${ms.join(' y ')}`)
-      setScanExtra(locBox(hits))
+      setScanAviso({ uids: hits.map((h) => h.r.uid), leido: false, cerrados: [] })
       return
     }
     const s = pend[0]
@@ -248,23 +270,11 @@ export function OrganizerApp() {
       })
       return
     }
-    const nextSamples = [
-      ...samples,
-      createEmptySample({ id: r.id, sample: s.m, codes: s.cs, date: s.f || '' }),
-    ]
-    await saveSamples(nextSamples)
-    setScanned((prev) => [...new Set([...prev, tubeKey(r.id, s.m)])])
-    const nextParsed = parseSamples(cfg, nextSamples)
-    const nextRows = filtersActive(filters)
-      ? nextParsed.rows.filter((row) => filterOk(filters, row))
-      : nextParsed.rows
-    const nextBuilt = buildLocations(cfg, packRows(cfg, nextRows, pdf))
-    const hits = nextBuilt.locations.filter((l) => sampleKey(l.r.id) === k && l.r.m === s.m)
+    agregarLeida(createEmptySample({ id: r.id, sample: s.m, codes: s.cs, date: s.f || '' }))
     setScanMessage(
       `${r.id} · ${s.m}: ${s.cs.join(' + ')}` +
         (pend.length > 1 ? `. También tiene ${pend.slice(1).map((x) => x.m).join(' y ')}: escaneá ese tubo.` : ''),
     )
-    setScanExtra(locBox(hits))
   }
 
   async function confirmRepeat() {
@@ -272,8 +282,7 @@ export function OrganizerApp() {
     const flSelected = repeatDraft.selected
     const override =
       patOf(cfg, flSelected).join('+') !== repeatDraft.base.join('+') ? patOf(cfg, flSelected) : null
-    await saveSamples([
-      ...samples,
+    agregarLeida(
       createEmptySample({
         id: repeatDraft.id,
         sample: repeatDraft.m,
@@ -282,8 +291,7 @@ export function OrganizerApp() {
         repetition: true,
         antOverride: override,
       }),
-    ])
-    setScanned((prev) => [...new Set([...prev, tubeKey(repeatDraft.id, repeatDraft.m)])])
+    )
     setScanMessage(
       `${repeatDraft.id} · ${repeatDraft.m}: agregada como REPETICIÓN (${patText(patOf(cfg, flSelected))}).`,
     )
@@ -296,16 +304,9 @@ export function OrganizerApp() {
     const tm = tubeSample(cfg, value)
     let hits = built.locations.filter((l) => sampleKey(l.r.id) === k)
     if (tm) hits = hits.filter((h) => h.r.m === tm)
-    if (!hits.length) {
-      setLocateMessage(
-        <div className="locate-box bad">
-          <b>{value}</b>
-          <span>No está en la distribución. Escanealo primero en «Escanear tubos».</span>
-        </div>,
-      )
-      return
-    }
-    setLocateMessage(locBox(hits))
+    setLocateMissing(hits.length ? '' : value)
+    setLocateAviso(hits.length ? { uids: hits.map((h) => h.r.uid), leido: false, cerrados: [] } : null)
+    if (!hits.length) return
     const first = hits[0]
     if (first.pos != null) {
       const key = `q-${first.gid}-${first.pos}`
@@ -316,14 +317,20 @@ export function OrganizerApp() {
     }
   }
 
-  async function handleRelease(gel: number) {
-    const result = releaseGel(gel, built.locations)
-    if (!result.removedIndexes.length) return
-    const next = samples.filter((_, index) => !result.removedIndexes.includes(index))
-    await saveSamples(next)
-    setScanned((prev) => prev.filter((key) => !result.tubeKeys?.includes(key)))
+  function handleRelease(prog: string, gid: string) {
+    const gel = programs.find((p) => p.prog === prog)?.gels.find((g) => g.gid === gid)
+    if (!gel || gel.excl || gel.numero == null) return
+    const entries = built.locations.filter((e) => e.prog === prog && e.gid === gid)
+    const uids = new Set(entries.map((e) => e.r.uid))
+    const tubos = new Set(entries.map((e) => tubeKey(e.r.id, e.r.m)))
+    const message = recordRun(gel.numero, entries)
+    guardarLista(
+      samples.filter((sample) => !uids.has(sample.uid)),
+      (filas) => quitarGel(acomodos, filas, prog, gid, nuevoUid),
+    )
+    setScanned((prev) => prev.filter((key) => !tubos.has(key)))
     setPendingRelease(null)
-    setPrintMessage(result.message)
+    setPrintMessage(message)
   }
 
   async function printOrDownload(kind: 'carga' | 'val', mode: 'print' | 'download') {
@@ -350,59 +357,9 @@ export function OrganizerApp() {
     setPrintMessage('Se descargó el archivo: abrilo y se imprime solo.')
   }
 
-  useEffect(() => {
-    if (!repeatDraft) return
-    const ant = String(cfg.ant || 'ELP,G,A,M,K,L')
-      .toUpperCase()
-      .split(/[ ,;+]+/)
-      .filter(Boolean)
-    setScanExtra(
-      <div className="locate-box bad rep-box">
-        <b>Ya se procesó</b>
-        <span>
-          {repeatDraft.id} · {repeatDraft.m}: corrida previamente. ¿Es una repetición?
-        </span>
-        <div className="rep-ants">
-          Antisueros:{' '}
-          {ant.map((a) => (
-            <label key={a}>
-              <input
-                type="checkbox"
-                checked={repeatDraft.selected.includes(a)}
-                onChange={(event) => {
-                  setRepeatDraft((prev) => {
-                    if (!prev) return prev
-                    const selected = event.target.checked
-                      ? [...prev.selected, a]
-                      : prev.selected.filter((x) => x !== a)
-                    return { ...prev, selected }
-                  })
-                }}
-              />{' '}
-              {a === 'K' ? 'κ' : a === 'L' ? 'λ' : a}
-            </label>
-          ))}
-        </div>
-        <div className="row-actions">
-          <button className="primary-button" type="button" onClick={confirmRepeat}>
-            Agregar como repetición y reorganizar
-          </button>
-          <button
-            className="secondary-button"
-            type="button"
-            onClick={() => {
-              setRepeatDraft(null)
-              setScanExtra(null)
-            }}
-          >
-            Cancelar
-          </button>
-        </div>
-      </div>,
-    )
-  }, [repeatDraft, cfg.ant])
+  const editSample = samples.find((sample) => sample.uid === editUid)
 
-  if (!cfgReady || !samplesReady) return <LoadingPanel>Preparando aplicación…</LoadingPanel>
+  if (!ready) return <LoadingPanel>Preparando aplicación…</LoadingPanel>
 
   return (
     <AppShell activeTab={activeTab} sampleCount={samples.length} onNavigate={navigate}>
@@ -425,13 +382,13 @@ export function OrganizerApp() {
           onPdfLoaded={setPdf}
           onArmAll={armAllFromPdf}
           onAddSample={async (sample) => {
-            await saveSamples([...samples, sample])
+            guardarLista([...samples, sample])
           }}
           onRawChange={async (text) => {
-            await saveSamples(textToSamples(text))
+            guardarLista(textToSamples(text, samples))
           }}
           onClear={async () => {
-            await saveSamples([])
+            guardarLista([])
             setScanned([])
             setPdfMessage('')
           }}
@@ -441,7 +398,6 @@ export function OrganizerApp() {
       )}
       {activeTab === 'geles' && (
         <GelsView
-          cfg={cfg}
           programs={programs}
           locations={built.locations}
           excluded={built.excluded}
@@ -452,17 +408,59 @@ export function OrganizerApp() {
           dup={parsed.dup}
           scanned={scanned}
           scanMessage={scanMessage}
-          locateMessage={locateMessage}
-          scanExtra={scanExtra}
+          locateMessage={
+            locateAviso ? (
+              <LocationBoxes aviso={locateAviso} locations={built.locations} programs={programs} />
+            ) : locateMissing ? (
+              <div className="locate-box bad">
+                <b>{locateMissing}</b>
+                <span>No está en la distribución. Escanealo primero en «Escanear tubos».</span>
+              </div>
+            ) : null
+          }
+          scanExtra={
+            repeatDraft ? (
+              <RepeatBox
+                draft={repeatDraft}
+                antisera={String(cfg.ant || 'ELP,G,A,M,K,L')
+                  .toUpperCase()
+                  .split(/[ ,;+]+/)
+                  .filter(Boolean)}
+                onChange={(selected) => setRepeatDraft({ ...repeatDraft, selected })}
+                onConfirm={confirmRepeat}
+                onCancel={() => setRepeatDraft(null)}
+              />
+            ) : scanAviso ? (
+              <LocationBoxes aviso={scanAviso} locations={built.locations} programs={programs} />
+            ) : null
+          }
           printMessage={printMessage}
           onScan={handleScan}
           onLocate={handleLocate}
           onResetRack={() => setScanned([])}
-          onEdit={setEditIndex}
+          onEdit={setEditUid}
           onReleaseAsk={setPendingRelease}
           onReleaseConfirm={handleRelease}
           onReleaseCancel={() => setPendingRelease(null)}
           pendingRelease={pendingRelease}
+          puedeDeshacer={puedeDeshacer}
+          destinosDe={(prog, uid) => destinosPermitidos(acomodoDe(acomodos, prog), contextoDe(prog), uid)}
+          onMover={(prog, uid, destino) => {
+            const result = moverAMano(acomodoDe(acomodos, prog), contextoDe(prog), uid, destino, nuevoUid)
+            if (!result.error) aplicarAMano(prog, result.acomodo)
+            return result.error
+          }}
+          onDeshacer={deshacer}
+          onGelNuevo={(prog) => aplicarAMano(prog, agregarGel(acomodoDe(acomodos, prog), nuevoUid))}
+          onCompletar={(prog) => {
+            const result = completarHuecos(acomodoDe(acomodos, prog), contextoDe(prog), nuevoUid)
+            if (!result.error) aplicarAMano(prog, result.acomodo)
+            return result.error
+          }}
+          onReacomodar={(prog) => aplicarAMano(prog, reacomodar(contextoDe(prog), nuevoUid))}
+          onAceptar={(prog, gid) =>
+            aplicarAMano(prog, aceptarIncompleto(acomodoDe(acomodos, prog), contextoDe(prog), gid, nuevoUid))
+          }
           hitKey={hitKey}
           onPrintLoad={() => printOrDownload('carga', 'print')}
           onDownloadLoad={() => printOrDownload('carga', 'download')}
@@ -508,17 +506,18 @@ export function OrganizerApp() {
       {activeTab === 'cfg' && (
         <ConfigView cfg={cfg} onChange={saveCfg} onRestore={restoreDefaults} />
       )}
-      {editIndex != null && samples[editIndex] && (
+      {editSample && (
         <EditSampleDialog
-          sample={samples[editIndex]}
-          index={editIndex}
-          onClose={() => setEditIndex(null)}
-          onSave={async (index, next) => {
-            const copy = [...samples]
-            if (next == null) copy.splice(index, 1)
-            else copy[index] = next
-            await saveSamples(copy)
-            setEditIndex(null)
+          key={editSample.uid}
+          sample={editSample}
+          onClose={() => setEditUid(null)}
+          onSave={(next) => {
+            guardarLista(
+              next
+                ? samples.map((sample) => (sample.uid === next.uid ? next : sample))
+                : samples.filter((sample) => sample.uid !== editSample.uid),
+            )
+            setEditUid(null)
           }}
         />
       )}

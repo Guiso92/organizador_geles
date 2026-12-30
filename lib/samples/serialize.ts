@@ -1,4 +1,6 @@
 import { formatLong, parseDate } from '@/lib/samples/dates'
+import { tubeKey } from '@/lib/samples/identifiers'
+import { nuevoUid } from '@/lib/samples/uid'
 import type { WorkSample } from '@/lib/types'
 
 export function createEmptySample(overrides: Partial<WorkSample> = {}): WorkSample {
@@ -13,6 +15,7 @@ export function createEmptySample(overrides: Partial<WorkSample> = {}): WorkSamp
     antOverride: null,
     scanIndex: null,
     ...overrides,
+    uid: overrides.uid || nuevoUid(),
   }
 }
 
@@ -67,6 +70,7 @@ export function parseWorkline(line: string): WorkSample | null {
     .filter(Boolean)
 
   return {
+    uid: nuevoUid(),
     id,
     sample,
     codes,
@@ -79,9 +83,33 @@ export function parseWorkline(line: string): WorkSample | null {
   }
 }
 
-export function textToSamples(text: string): WorkSample[] {
-  return text
+export function textToSamples(text: string, previous: WorkSample[] = []): WorkSample[] {
+  const rows = text
     .split(/\r?\n/)
     .map(parseWorkline)
     .filter((row): row is WorkSample => !!row)
+
+  const uids: (string | null)[] = rows.map(() => null)
+  const used = new Set<string>()
+  const claim = (matches: (row: WorkSample, candidate: WorkSample, rowIndex: number, index: number) => boolean) => {
+    rows.forEach((row, rowIndex) => {
+      if (uids[rowIndex]) return
+      const found = previous.find(
+        (candidate, index) => !used.has(candidate.uid) && matches(row, candidate, rowIndex, index),
+      )
+      if (!found) return
+      uids[rowIndex] = found.uid
+      used.add(found.uid)
+    })
+  }
+
+  claim((row, candidate) => lineFor(row) === lineFor(candidate))
+  claim(
+    (row, candidate) =>
+      tubeKey(row.id, row.sample) === tubeKey(candidate.id, candidate.sample) &&
+      row.repetition === candidate.repetition,
+  )
+  if (rows.length === previous.length) claim((_row, _candidate, rowIndex, index) => rowIndex === index)
+
+  return rows.map((row, index) => ({ ...row, uid: uids[index] ?? row.uid }))
 }

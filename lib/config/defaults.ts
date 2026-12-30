@@ -37,6 +37,8 @@ export const STORAGE_KEYS = {
   scn: 'ife.scn',
   tab: 'ife.tab',
   pdf: 'ife.pdf9',
+  acomodo: 'ife.acomodo',
+  acomodoFirma: 'ife.acomodo.firma',
 } as const
 
 export const LEGACY_KEYS = [

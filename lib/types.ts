@@ -18,6 +18,7 @@ export type AppConfig = {
 }
 
 export type WorkSample = {
+  uid: string
   id: string
   sample: string
   codes: string[]
@@ -79,6 +80,7 @@ export type RunEntry = {
 export type PracticeRef = PracticeCode
 
 export type ParsedRow = {
+  uid: string
   i: number
   id: string
   m: string
@@ -103,13 +105,20 @@ export type PackColumn = {
 }
 
 export type PackGel = {
+  gid: string
+  numero: number | null
   cols: PackColumn[]
   complete: boolean
+  faltan: string[]
+  callesVacias: number
+  enCurso: boolean
+  excl: boolean
 }
 
 export type PackProgram = {
   prog: string
   n: number
+  filas: ParsedRow[]
   gels: PackGel[]
   pending: ParsedRow[]
 }
@@ -126,6 +135,8 @@ export type LocationEntry = {
   ln: string[]
   half: number | null
   excl: boolean
+  enCurso?: boolean
+  incompleto?: boolean
   out?: boolean
   rk?: number
 }
